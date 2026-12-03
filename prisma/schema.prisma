@@ -1,0 +1,278 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+model User {
+  id String @id @default(cuid())
+  email String @unique
+  name String
+  passwordHash String?
+  isDemo Boolean @default(false)
+  createdAt DateTime @default(now())
+  memberships Membership[]
+  sessions LoginSession[]
+  resets PasswordReset[]
+}
+model Workspace {
+  id String @id @default(cuid())
+  name String
+  currency String @default("EUR")
+  isDemo Boolean @default(false)
+  settings Json @default("{}")
+  createdAt DateTime @default(now())
+  memberships Membership[]
+  transactions Transaction[]
+  invoices Invoice[]
+  documents Document[]
+  statements BankStatement[]
+  matches ReconciliationMatch[]
+  findings AnomalyFinding[]
+  conversations Conversation[]
+  reports FinancialReport[]
+  audits AuditLog[]
+  usage AIUsageLog[]
+}
+model Membership {
+  id String @id @default(cuid())
+  userId String
+  workspaceId String
+  role String @default("ADMIN")
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+  @@unique([userId,workspaceId])
+}
+model LoginSession {
+  id String @id @default(cuid())
+  tokenHash String @unique
+  userId String
+  workspaceId String
+  expiresAt DateTime
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  @@index([expiresAt])
+}
+model PasswordReset {
+  id String @id @default(cuid())
+  tokenHash String @unique
+  userId String
+  expiresAt DateTime
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+}
+model RateLimit {
+  key String @id
+  count Int @default(1)
+  resetAt DateTime
+}
+model Transaction {
+  id String @id @default(cuid())
+  workspaceId String
+  externalId String
+  date DateTime
+  sender String
+  recipient String
+  amount Int
+  currency String @default("EUR")
+  direction String
+  description String
+  reference String @default("")
+  paymentMethod String @default("Bank transfer")
+  category String @default("Uncategorized")
+  status String @default("Completed")
+  documentId String?
+  statementId String?
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+  document Document? @relation(fields:[documentId], references:[id], onDelete:SetNull)
+  statement BankStatement? @relation(fields:[statementId], references:[id], onDelete:SetNull)
+  matches ReconciliationMatch[]
+  findings AnomalyFinding[]
+  @@unique([workspaceId,externalId])
+  @@index([workspaceId,date])
+  @@index([workspaceId,currency])
+}
+model Invoice {
+  id String @id @default(cuid())
+  workspaceId String
+  documentId String?
+  number String
+  date DateTime?
+  dueDate DateTime?
+  supplier String
+  supplierAddress String @default("")
+  customer String @default("")
+  customerAddress String @default("")
+  taxId String @default("")
+  currency String @default("EUR")
+  subtotal Int
+  tax Int
+  total Int
+  paymentInfo String @default("")
+  bankAccount String @default("")
+  status String @default("Pending Review")
+  confidence Float @default(0)
+  validation Json @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+  document Document? @relation(fields:[documentId], references:[id], onDelete:SetNull)
+  items InvoiceItem[]
+  matches ReconciliationMatch[]
+  findings AnomalyFinding[]
+  @@index([workspaceId,number])
+}
+model InvoiceItem {
+  id String @id @default(cuid())
+  invoiceId String
+  description String
+  quantity Float
+  unitPrice Int
+  taxRate Float @default(0)
+  total Int
+  invoice Invoice @relation(fields:[invoiceId], references:[id], onDelete:Cascade)
+}
+model Document {
+  id String @id @default(cuid())
+  workspaceId String
+  name String
+  mimeType String
+  size Int
+  storagePath String
+  checksum String
+  kind String @default("document")
+  status String @default("Uploaded")
+  extractedText String @default("")
+  extraction Json @default("{}")
+  error String?
+  folder String @default("General")
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+  transactions Transaction[]
+  invoices Invoice[]
+  statements BankStatement[]
+  chunks DocumentChunk[]
+  @@index([workspaceId,status])
+  @@unique([workspaceId,checksum])
+}
+model DocumentChunk {
+  id String @id @default(cuid())
+  documentId String
+  position Int
+  content String
+  document Document @relation(fields:[documentId], references:[id], onDelete:Cascade)
+  @@unique([documentId,position])
+}
+model BankStatement {
+  id String @id @default(cuid())
+  workspaceId String
+  documentId String?
+  accountName String
+  accountNumber String @default("")
+  periodStart DateTime?
+  periodEnd DateTime?
+  currency String @default("EUR")
+  openingBalance Int?
+  closingBalance Int?
+  validation Json @default("{}")
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+  document Document? @relation(fields:[documentId], references:[id], onDelete:SetNull)
+  transactions Transaction[]
+  @@index([workspaceId])
+}
+model ReconciliationMatch {
+  id String @id @default(cuid())
+  workspaceId String
+  transactionId String
+  invoiceId String
+  amount Int
+  invoiceAmount Int
+  fee Int @default(0)
+  exchangeRate Float?
+  confidence Float
+  criteria Json @default("[]")
+  explanation String
+  status String @default("Potential Match")
+  approvedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+  transaction Transaction @relation(fields:[transactionId], references:[id], onDelete:Cascade)
+  invoice Invoice @relation(fields:[invoiceId], references:[id], onDelete:Cascade)
+  @@unique([transactionId,invoiceId])
+  @@index([workspaceId,status])
+}
+model AnomalyFinding {
+  id String @id @default(cuid())
+  workspaceId String
+  transactionId String?
+  invoiceId String?
+  fingerprint String
+  category String
+  priority String
+  explanation String
+  evidence Json
+  nextStep String
+  status String @default("New")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+  transaction Transaction? @relation(fields:[transactionId], references:[id], onDelete:Cascade)
+  invoice Invoice? @relation(fields:[invoiceId], references:[id], onDelete:Cascade)
+  @@unique([workspaceId,fingerprint])
+}
+model Conversation {
+  id String @id @default(cuid())
+  workspaceId String
+  title String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+  messages Message[]
+  @@index([workspaceId,updatedAt])
+}
+model Message {
+  id String @id @default(cuid())
+  conversationId String
+  role String
+  content String
+  sources Json @default("[]")
+  metadata Json @default("{}")
+  createdAt DateTime @default(now())
+  conversation Conversation @relation(fields:[conversationId], references:[id], onDelete:Cascade)
+}
+model FinancialReport {
+  id String @id @default(cuid())
+  workspaceId String
+  title String
+  type String
+  startDate DateTime
+  endDate DateTime
+  currency String
+  data Json
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+}
+model AuditLog {
+  id String @id @default(cuid())
+  workspaceId String
+  userId String
+  action String
+  entityType String
+  entityId String
+  before Json?
+  after Json?
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+  @@index([workspaceId,createdAt])
+}
+model AIUsageLog {
+  id String @id @default(cuid())
+  workspaceId String
+  model String
+  inputTokens Int @default(0)
+  outputTokens Int @default(0)
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields:[workspaceId], references:[id], onDelete:Cascade)
+}
