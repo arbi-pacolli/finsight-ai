@@ -249,83 +249,96 @@ test("retrieval chunks retain complete source text with bounded overlapping cont
   assert.deepEqual(chunkText(""), []);
 });
 
-test("PDF preview renders only the known first page, retains originals, and rejects foreign or invalid documents", async (t) => {
-  const workspace = await db.workspace.create({
-    data: { name: `PDF preview fixture ${randomUUID()}` },
-  });
-  const storage = await workspaceStorageDir(workspace.id);
-  t.after(async () => {
-    await db.workspace.delete({ where: { id: workspace.id } });
-    await fs.rm(storage, { recursive: true, force: true });
-  });
-  const save = async (
-    name: string,
-    bytes: Buffer,
-    mimeType = "application/pdf",
-  ) => {
-    const storagePath = path.join(
-      storage,
-      `${randomUUID()}${path.extname(name)}`,
-    );
-    await fs.writeFile(storagePath, bytes, { mode: 0o600 });
-    return db.document.create({
-      data: {
-        workspaceId: workspace.id,
-        name,
-        mimeType,
-        size: bytes.length,
-        storagePath,
-        checksum: createHash("sha256").update(bytes).digest("hex"),
-        status: "Completed",
-      },
+test(
+  "PDF preview renders only the known first page, retains originals, and rejects foreign or invalid documents",
+  {
+    skip:
+      process.platform === "win32"
+        ? "Requires Linux prlimit and Poppler; run in Linux or WSL2."
+        : false,
+  },
+  async (t) => {
+    const workspace = await db.workspace.create({
+      data: { name: `PDF preview fixture ${randomUUID()}` },
     });
-  };
-  const pdf = new jsPDF();
-  pdf.text("Known first page: INV-2026-42, EUR 120.00", 20, 30);
-  const onePage = await save(
-    "one-page.pdf",
-    Buffer.from(pdf.output("arraybuffer")),
-  );
-  pdf.addPage("a4", "landscape");
-  pdf.text("Second page must not appear in the preview", 20, 30);
-  const twoPageBytes = Buffer.from(pdf.output("arraybuffer"));
-  const twoPage = await save("two-pages.pdf", twoPageBytes);
-  const firstPreview = await renderPdfPreview(workspace.id, onePage.id);
-  const secondPreview = await renderPdfPreview(workspace.id, twoPage.id);
-  assert.deepEqual(
-    firstPreview.subarray(0, 8),
-    Buffer.from("89504e470d0a1a0a", "hex"),
-  );
-  assert.deepEqual(
-    secondPreview,
-    firstPreview,
-    "Adding a second PDF page must not change the first-page preview.",
-  );
-  const width = firstPreview.readUInt32BE(16);
-  const height = firstPreview.readUInt32BE(20);
-  assert.ok(width > 0 && width <= 1600 && height > width && height <= 1600);
-  assert.deepEqual(await fs.readFile(twoPage.storagePath), twoPageBytes);
-  await assert.rejects(
-    renderPdfPreview(`other-${workspace.id}`, twoPage.id),
-    /Document not found/,
-  );
-  const csvDocument = await save("statement.csv", Buffer.from(csv), "text/csv");
-  await assert.rejects(
-    renderPdfPreview(workspace.id, csvDocument.id),
-    /only for valid PDF/,
-  );
-  const malformed = await save(
-    "malformed.pdf",
-    Buffer.from("%PDF-1.7\nthis is not a PDF object graph"),
-  );
-  await assert.rejects(
-    renderPdfPreview(workspace.id, malformed.id),
-    /could not read this file/,
-  );
-  assert.equal(
-    (await fs.readdir(storage)).filter((name) => name.startsWith("preview-"))
-      .length,
-    0,
-    "Preview scratch directories must be cleaned after success and failure.",
-  );
-});
+    const storage = await workspaceStorageDir(workspace.id);
+    t.after(async () => {
+      await db.workspace.delete({ where: { id: workspace.id } });
+      await fs.rm(storage, { recursive: true, force: true });
+    });
+    const save = async (
+      name: string,
+      bytes: Buffer,
+      mimeType = "application/pdf",
+    ) => {
+      const storagePath = path.join(
+        storage,
+        `${randomUUID()}${path.extname(name)}`,
+      );
+      await fs.writeFile(storagePath, bytes, { mode: 0o600 });
+      return db.document.create({
+        data: {
+          workspaceId: workspace.id,
+          name,
+          mimeType,
+          size: bytes.length,
+          storagePath,
+          checksum: createHash("sha256").update(bytes).digest("hex"),
+          status: "Completed",
+        },
+      });
+    };
+    const pdf = new jsPDF();
+    pdf.text("Known first page: INV-2026-42, EUR 120.00", 20, 30);
+    const onePage = await save(
+      "one-page.pdf",
+      Buffer.from(pdf.output("arraybuffer")),
+    );
+    pdf.addPage("a4", "landscape");
+    pdf.text("Second page must not appear in the preview", 20, 30);
+    const twoPageBytes = Buffer.from(pdf.output("arraybuffer"));
+    const twoPage = await save("two-pages.pdf", twoPageBytes);
+    const firstPreview = await renderPdfPreview(workspace.id, onePage.id);
+    const secondPreview = await renderPdfPreview(workspace.id, twoPage.id);
+    assert.deepEqual(
+      firstPreview.subarray(0, 8),
+      Buffer.from("89504e470d0a1a0a", "hex"),
+    );
+    assert.deepEqual(
+      secondPreview,
+      firstPreview,
+      "Adding a second PDF page must not change the first-page preview.",
+    );
+    const width = firstPreview.readUInt32BE(16);
+    const height = firstPreview.readUInt32BE(20);
+    assert.ok(width > 0 && width <= 1600 && height > width && height <= 1600);
+    assert.deepEqual(await fs.readFile(twoPage.storagePath), twoPageBytes);
+    await assert.rejects(
+      renderPdfPreview(`other-${workspace.id}`, twoPage.id),
+      /Document not found/,
+    );
+    const csvDocument = await save(
+      "statement.csv",
+      Buffer.from(csv),
+      "text/csv",
+    );
+    await assert.rejects(
+      renderPdfPreview(workspace.id, csvDocument.id),
+      /only for valid PDF/,
+    );
+    const malformed = await save(
+      "malformed.pdf",
+      Buffer.from("%PDF-1.7\nthis is not a PDF object graph"),
+    );
+    await assert.rejects(
+      renderPdfPreview(workspace.id, malformed.id),
+      /could not read this file/,
+    );
+    assert.equal(
+      (await fs.readdir(storage)).filter((name) => name.startsWith("preview-"))
+        .length,
+      0,
+      "Preview scratch directories must be cleaned after success and failure.",
+    );
+  },
+);

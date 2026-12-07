@@ -28,10 +28,14 @@ if (url.startsWith("file:"))
 const path = resolve(root, ".generated/schema.prisma");
 writeFileSync(path, schema);
 const env = { ...process.env, DATABASE_URL: url };
-const prisma = resolve(root, "node_modules/.bin/prisma");
-execFileSync(prisma, ["generate", "--schema", path], { env, stdio: "inherit" });
+const prisma = resolve(root, "node_modules/prisma/build/index.js");
+execFileSync(process.execPath, [prisma, "generate", "--schema", path], {
+  env,
+  stdio: "inherit",
+});
 if (!process.argv.includes("--generate-only"))
-  execFileSync(prisma, ["db", "push", "--schema", path, "--skip-generate"], {
-    env,
-    stdio: "inherit",
-  });
+  execFileSync(
+    process.execPath,
+    [prisma, "db", "push", "--schema", path, "--skip-generate"],
+    { env, stdio: "inherit" },
+  );

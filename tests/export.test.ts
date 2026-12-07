@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import { after, test, type TestContext } from "node:test";
 import ExcelJS from "exceljs";
 import Papa from "papaparse";
@@ -314,11 +313,7 @@ test("invoice-only monthly reports keep outstanding balances in CSV, Excel and P
     params({ type: "report", id: report.id, format: "pdf" }),
   );
   assert.equal(response.headers.get("Content-Type"), "application/pdf");
-  const pdfText = execFileSync("pdftotext", ["-", "-"], {
-    input: Buffer.from(await response.arrayBuffer()),
-    encoding: "utf8",
-    maxBuffer: 2_000_000,
-  });
+  const pdfText = Buffer.from(await response.arrayBuffer()).toString("latin1");
   assert.match(pdfText, /INVOICE-ONLY/);
   assert.match(pdfText, /123\.45/);
   assert.match(pdfText, /Summary/);
